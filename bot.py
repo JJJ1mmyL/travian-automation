@@ -14,7 +14,7 @@ from travian.inflight import Inflight
 from travian.menu import home_menu, on_callback
 from travian.modules.login import EMAIL_INPUT, login
 from travian.modules.telegram import answer_callback, delete_message, edit_message, get_updates, send_message
-from travian.notifications import NOTIFICATIONS
+from travian.alerts import ALERTS
 from travian.schedule import enqueue_due
 from travian.config import JOIN_PASSCODE
 from travian.store import allow_chat, flags, load, update
@@ -165,16 +165,19 @@ def deliver_automation(task: dict, result: dict) -> None:
             show(str(chat_id), text, None)
 
 
-def deliver_notification(task: dict, result: dict) -> None:
-    name = task["requester"]["name"]
-    chat_id = str(task["requester"]["chat_id"])
-    previous = load()["conditions"].get(chat_id, {}).get(name)
-    result["previous"] = previous
-    text = NOTIFICATIONS[name].to_telegram_message(result)
-    if "remember" in result:
-        remember_condition(chat_id, name, result["remember"])
-    if text:
-        show(chat_id, text, None)
+def deliver_alert(task: dict, result: dict) -> None:
+    alerts = (task.get("requester") or {}).get("alerts") or {}
+    for name, chats in alerts.items():
+        logged = set()
+        for chat_id in chats:
+            previous = load()["conditions"].get(str(chat_id), {}).get(name)
+            messages, remember = ALERTS[name].evaluate(result, previous)
+            remember_condition(str(chat_id), name, remember)
+            for text in messages:
+                if text not in logged:
+                    print(f"alert {name}: {text}")
+                    logged.add(text)
+                show(str(chat_id), text, None)
 
 
 def handle_result(sessions: dict, item: dict) -> None:
@@ -187,8 +190,8 @@ def handle_result(sessions: dict, item: dict) -> None:
         deliver_user(sessions, task, result)
     elif kind == "automation":
         deliver_automation(task, result)
-    elif kind == "notification":
-        deliver_notification(task, result)
+    elif kind == "alert":
+        deliver_alert(task, result)
 
 
 def enqueue_outcome(tasks, session: dict, chat_id, outcome: dict, message_id: int | None) -> None:
@@ -258,8 +261,10 @@ def drain(results, sessions: dict, inflight: Inflight) -> None:
             print(f"result failed: {error}")
         finally:
             key = (item.get("task") or {}).get("inflight")
-            if key:
-                inflight.release(key)
+            keys = key if isinstance(key, list) else [key]
+            for held in keys:
+                if held:
+                    inflight.release(held)
 
 
 def telegram_loop(tasks, results, inflight: Inflight, stopped: threading.Event) -> None:

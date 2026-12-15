@@ -1,4 +1,4 @@
-"""Shared bot config: allow-list, automations, per-chat notifications, clocks."""
+"""Shared bot config: allow-list, automations, per-chat alerts and notifications, clocks."""
 
 import copy
 import json
@@ -10,11 +10,11 @@ ROOT = Path(__file__).resolve().parent.parent
 PATH = ROOT / "bot_config.json"
 LEGACY_OFFSET = ROOT / ".store"
 
-EMPTY_FLAGS = {
-    "incoming": False,
-    "storage": False,
-    "farm_list": False,
-    "adventure": False,
+ALERT_KEYS = ("incoming", "storage")
+NOTIFY_KEYS = ("farm_list", "adventure")
+ALERT_INTERVALS = {
+    "incoming": {"interval_min": 60, "interval_max": 180},
+    "storage": {"interval_min": 60, "interval_max": 180},
 }
 
 DEFAULTS = {
@@ -42,6 +42,8 @@ DEFAULTS = {
             "interval_max": 900,
         },
     },
+    "alerts": {},
+    "alert_intervals": {name: dict(values) for name, values in ALERT_INTERVALS.items()},
     "notifications": {},
     "clocks": {},
     "conditions": {},
@@ -87,10 +89,24 @@ def _merge(saved: dict) -> dict:
             if key not in defaults:
                 del current[key]
         data["automations"][name] = current
-    data["notifications"] = {
-        str(chat_id): {key: bool((flags or {}).get(key)) for key in EMPTY_FLAGS}
-        for chat_id, flags in (saved.get("notifications") or {}).items()
-    }
+    saved_notifications = saved.get("notifications") or {}
+    saved_alerts = saved.get("alerts") or {}
+    data["alerts"] = {}
+    data["notifications"] = {}
+    for chat_id in set(saved_notifications) | set(saved_alerts):
+        old = saved_notifications.get(chat_id) or {}
+        current = saved_alerts.get(chat_id) or {}
+        data["alerts"][str(chat_id)] = {
+            key: bool(current.get(key, old.get(key))) for key in ALERT_KEYS
+        }
+        data["notifications"][str(chat_id)] = {key: bool(old.get(key)) for key in NOTIFY_KEYS}
+    data["alert_intervals"] = {}
+    saved_intervals = saved.get("alert_intervals") or {}
+    for name, defaults in ALERT_INTERVALS.items():
+        raw = saved_intervals.get(name) or {}
+        low = int(raw.get("interval_min") or defaults["interval_min"])
+        high = int(raw.get("interval_max") or defaults["interval_max"])
+        data["alert_intervals"][name] = {"interval_min": low, "interval_max": high}
     data["clocks"] = dict(saved.get("clocks") or {})
     data["conditions"] = {
         str(chat_id): dict(values or {})
@@ -160,4 +176,9 @@ def allowed(chat_id, data: dict | None = None) -> bool:
 
 def flags(data: dict, chat_id) -> dict:
     saved = data["notifications"].get(str(chat_id)) or {}
-    return {key: bool(saved.get(key)) for key in EMPTY_FLAGS}
+    return {key: bool(saved.get(key)) for key in NOTIFY_KEYS}
+
+
+def alert_flags(data: dict, chat_id) -> dict:
+    saved = data["alerts"].get(str(chat_id)) or {}
+    return {key: bool(saved.get(key)) for key in ALERT_KEYS}

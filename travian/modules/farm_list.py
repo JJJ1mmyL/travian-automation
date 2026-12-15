@@ -1,6 +1,5 @@
 """Farm list. Check Gold Club, list farm lists, and start them."""
 
-import random
 import re
 import time
 
@@ -30,10 +29,6 @@ def farm_list_due(farm_list: dict, last_sent: dict, now: float | None = None) ->
         return True
     now = time.time() if now is None else now
     return (now - float(sent)) > mins * 60
-
-
-def _pause(page, low: int = 1, high: int = 3) -> None:
-    page.wait_for_timeout(random.randint(low, high) * 1000)
 
 
 def _read_gold_club(page):
@@ -174,7 +169,6 @@ def _ensure_farm_list_expanded(page, list_id: int) -> bool:
     if toggle.count() == 0:
         return False
     toggle.first.click(timeout=WAIT_FOR_TIMEOUT_MS)
-    _pause(page, 1, 2)
     expanded = page.locator(f'.farmListWrapper.expanded:has([data-list="{list_id}"])')
     try:
         expanded.wait_for(timeout=WAIT_FOR_TIMEOUT_MS)
@@ -240,7 +234,6 @@ def deactivate_unsafe_active_targets(page, *, list_id: int | None = None) -> dic
                 "reason": "deactivate control missing",
             }
         deactivated.append(result)
-        _pause(page, 1, 3)
 
     return {"deactivated": len(deactivated), "targets": deactivated}
 
@@ -311,7 +304,6 @@ def start_farm_list(page, *, list_id: int | None = None, name: str | None = None
             "farm_list": chosen,
         }
 
-    _pause(page, 1, 2)
     result = _click_and_count_raids(page, button)
     result["farm_list"] = chosen
     result["deactivated"] = pruned["deactivated"]
@@ -365,7 +357,6 @@ def start_due_farm_lists(page, *, last_sent: dict | None = None, now: float | No
             skipped.append({"farm_list": farm_list, "reason": "disabled", "interval_min": mins})
             continue
 
-        _pause(page, 1, 2)
         send = _click_and_count_raids(page, button)
         sent_at = time.time()
         updated_last_sent[key] = sent_at
@@ -379,7 +370,6 @@ def start_due_farm_lists(page, *, last_sent: dict | None = None, now: float | No
                 "last_sent": sent_at,
             }
         )
-        _pause(page, 2, 4)
 
     result = {
         "started": bool(started),

@@ -1,4 +1,4 @@
-"""One pending browser job per automation or notification."""
+"""One pending browser job per automation or alert."""
 
 import threading
 

@@ -29,8 +29,9 @@ def parse_int(text: str) -> int:
     return int(match.group()) if match else 0
 
 
-def read_resource_page(page) -> dict:
-    page.goto(DORF1, wait_until="domcontentloaded")
+def read_resource_page(page, newdid: int | None = None) -> dict:
+    url = DORF1 if newdid is None else f"{DORF1}?newdid={int(newdid)}"
+    page.goto(url, wait_until="domcontentloaded")
     page.locator("#resourceFieldContainer a.resourceField").first.wait_for(timeout=WAIT_FOR_TIMEOUT_MS)
     raw = page.evaluate(
         """() => {
