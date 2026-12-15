@@ -4,8 +4,8 @@ import random
 import re
 
 from travian.browser import WAIT_FOR_TIMEOUT_MS
-from travian.config import SERVER
 from travian.modules.login import dismiss_cookies
+from travian.paths import DORF1, tasks as tasks_url
 
 name = "tasks"
 
@@ -33,7 +33,7 @@ def _ensure_hud(page) -> None:
     nav = page.locator("#navigation")
     if nav.count() and nav.is_visible():
         return
-    page.goto(f"{SERVER}/dorf1.php", wait_until="domcontentloaded")
+    page.goto(DORF1, wait_until="domcontentloaded")
     try:
         page.locator("#navigation").wait_for(timeout=WAIT_FOR_TIMEOUT_MS)
     except Exception:
@@ -127,7 +127,7 @@ def _reward_label(page) -> str:
 
 
 def _open_tab(page, tab: str) -> str:
-    page.goto(f"{SERVER}/tasks?t={tab}", wait_until="domcontentloaded")
+    page.goto(tasks_url(tab), wait_until="domcontentloaded")
     try:
         page.locator("#tasks").wait_for(timeout=WAIT_FOR_TIMEOUT_MS)
     except Exception:

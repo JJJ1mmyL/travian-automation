@@ -3,11 +3,10 @@
 import re
 
 from travian.browser import WAIT_FOR_TIMEOUT_MS
-from travian.config import SERVER
+from travian.paths import ADVENTURES
 
 name = "adventures"
 
-ADVENTURES = f"{SERVER}/hero/adventures"
 VIDEO_KINDS = {
     "duration": "adventureDuration",
     "difficulty": "adventureDifficulty",
@@ -110,7 +109,11 @@ def watch_video(page, kind: str = "duration") -> dict:
     if "watchReady" not in (box.get_attribute("class") or ""):
         return {"kind": kind, "watched": False, "reason": "not ready"}
 
-    box.get_by_role("button", name="Watch video").click()
+    # Label is localized (e.g. "Watch video" / "觀看影片"); the wrapper class is stable.
+    button = box.locator(".watchVideo button:not(.disabled)")
+    if button.count() == 0:
+        return {"kind": kind, "watched": False, "reason": "missing"}
+    button.click()
     page.locator("button.dialogButtonOk").click()
     video = page.locator("#videoArea video")
     try:
@@ -146,10 +149,14 @@ def watch_video(page, kind: str = "duration") -> dict:
     return {"kind": kind, "watched": True}
 
 
+def hero_at_home(page) -> bool:
+    return page.locator("#heroAdventure .heroState i.statusHome_medium").count() > 0
+
+
 def start_adventure(page, index: int = 0) -> dict:
     """Send the hero on the adventure at `index` (the first one by default)."""
     status = hero_status(page)
-    if "currently in village" not in status.lower():
+    if not hero_at_home(page):
         return {"started": False, "reason": "hero is not in the village", "hero": status}
 
     adventures = list_adventures(page)
@@ -157,9 +164,11 @@ def start_adventure(page, index: int = 0) -> dict:
         return {"started": False, "reason": "no adventure", "index": index}
 
     adventure = adventures[index]
-    button = page.locator("#heroAdventure table.adventureList tbody tr").nth(adventure["row"]).get_by_role(
-        "button", name="Explore"
-    )
+    # Button text is Le("adventure.explore") (localized); data-mapid is stable in gpack 749.4.
+    row = page.locator("#heroAdventure table.adventureList tbody tr").nth(adventure["row"])
+    button = row.locator("td.button button[data-mapid]:not(.disabled)")
+    if button.count() == 0:
+        button = row.locator("td.button button:not(.disabled)")
     if button.count() == 0:
         return {"started": False, "reason": "not available", "index": index}
     button.click()
@@ -168,7 +177,8 @@ def start_adventure(page, index: int = 0) -> dict:
         confirm.click(timeout=3000)
     except Exception:
         pass
-    page.locator("#heroAdventure .heroState").filter(has_text="on its way").wait_for(timeout=WAIT_FOR_TIMEOUT_MS)
+    # Outbound adventure uses statusRunning_medium (ON_ADVENTURE), not English copy.
+    page.locator("#heroAdventure .heroState i.statusRunning_medium").wait_for(timeout=WAIT_FOR_TIMEOUT_MS)
     return {
         "started": True,
         "index": index,

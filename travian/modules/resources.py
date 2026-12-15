@@ -1,13 +1,12 @@
 import re
 
 from travian.browser import WAIT_FOR_TIMEOUT_MS
-from travian.config import SERVER
 from travian.modules.buildings import (
-    BUILD_PAGE,
     construction_result,
     quote_construction,
     submit_construction,
 )
+from travian.paths import BUILD_PAGE, DORF1
 
 name = "resources"
 
@@ -18,7 +17,6 @@ FIELD_NAMES = {
     4: "Cropland",
 }
 RESOURCE_KEYS = ("lumber", "clay", "iron", "crop")
-DORF1 = f"{SERVER}/dorf1.php"
 
 
 def clean_text(text: str) -> str:

@@ -11,9 +11,7 @@ from travian.modules.buildings import (
     step_queue_full,
     upgrade,
 )
-from travian.modules.celebration import start_small
 from travian.modules.resources import list_fields, prepare_field, read_resource_page, upgrade_field
-from travian.modules.training import train_settler
 from travian.presets.order import load_steps, next_step, preset_path, step_label
 from travian.store import load
 
@@ -178,10 +176,6 @@ def _perform(page, action: dict, watch_video: bool = False, use_inventory: bool 
             if last.get("started") or last.get("reason") != "no such building":
                 return last
         return last
-    if action["type"] == "party":
-        return start_small(page)
-    if action["type"] == "train":
-        return train_settler(page)
     return {"started": False, "reason": "unknown action"}
 
 

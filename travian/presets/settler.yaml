@@ -216,13 +216,6 @@
 - kind: building
   name: Warehouse
   level: 8
-- kind: party
 - kind: building
   name: Residence
   level: 10
-- kind: train
-  times: 1
-- kind: party
-- kind: train
-  times: 2
-- kind: party

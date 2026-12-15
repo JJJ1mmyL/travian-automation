@@ -3,14 +3,11 @@
 import re
 
 from travian.browser import WAIT_FOR_TIMEOUT_MS
-from travian.config import SERVER
+from travian.paths import BUILD_PAGE, DORF1, DORF2, on_building, on_village
 from travian.presets.order import canon
 
 name = "buildings"
 
-DORF1 = f"{SERVER}/dorf1.php"
-DORF2 = f"{SERVER}/dorf2.php"
-BUILD_PAGE = f"{SERVER}/build.php"
 VIDEO_TIMEOUT_MS = 180_000
 NAVIGATION_TIMEOUT_MS = 30_000
 
@@ -124,24 +121,21 @@ def _blocked_reason(scope) -> str:
 
 
 def _on_village(url: str) -> bool:
-    return "dorf1.php" in url or "dorf2.php" in url
+    return on_village(url)
 
 
 ROMAN_TRIBE = 1
 QUEUE_FULL = "Building queue is full"
-FIELD_QUEUE_NAMES = {"woodcutter", "clay pit", "iron mine", "cropland"}
+FIELD_GIDS = {1, 2, 3, 4}
 
 
-def _split_orders(names: list) -> tuple[int, int]:
+def _split_orders(gids: list) -> tuple[int, int]:
     fields = 0
     buildings = 0
-    for name in names:
-        cleaned = (name or "").strip().lower()
-        if not cleaned:
-            continue
-        if cleaned in FIELD_QUEUE_NAMES:
+    for gid in gids:
+        if gid in FIELD_GIDS:
             fields += 1
-        else:
+        elif gid is not None:
             buildings += 1
     return fields, buildings
 
@@ -159,28 +153,40 @@ def queue_is_full(*, kind: str, fields: int, buildings: int, plus: bool, roman: 
     return fields + buildings >= (2 if plus else 1)
 
 
+def _free_crop(page) -> int:
+    node = page.locator("#stockBarFreeCrop")
+    if node.count() == 0:
+        return 0
+    return parse_int(node.first.inner_text())
+
+
 def _queue_state(page) -> dict:
     return page.evaluate(
         r"""() => {
             const html = document.documentElement.innerHTML;
             const tribeMatch = html.match(/"tribeId":\s*"?(\d+)"?/);
-            const names = [...document.querySelectorAll(".buildingList li .name")].map((el) => {
-                const clone = el.cloneNode(true);
-                clone.querySelectorAll(".lvl").forEach((node) => node.remove());
-                return clone.textContent.replace(/\s+/g, " ").trim();
+            const pickGid = (cls) => {
+                const match = String(cls || "").match(/\bgid(\d+)\b/)
+                    || String(cls || "").match(/\bg(\d+)\b/)
+                    || String(cls || "").match(/\btype(\d+)\b/);
+                return match ? Number(match[1]) : null;
+            };
+            const gids = [...document.querySelectorAll(".buildingList li")].map((li) => {
+                const marked = li.querySelector("img[class*='gid'], i[class*='gid'], img[class*='g'], [class*='gid']");
+                return pickGid(marked ? marked.className : li.className);
             });
             return {
                 tribe: tribeMatch ? Number(tribeMatch[1]) : null,
                 plus: /"travianPlus"\s*:\s*\{\s*"isActive"\s*:\s*true/.test(html),
-                names,
+                gids,
             };
         }"""
     )
 
 
 def _queue_state_for_contract(page) -> dict:
-    """The construction list is on the village view, not on build.php."""
-    if "build.php" in page.url and page.locator(".buildingList").count() == 0:
+    """The construction list is on the village view, not on /building."""
+    if on_building(page.url) and page.locator(".buildingList").count() == 0:
         current = page.url
         page.goto(DORF1, wait_until="domcontentloaded")
         try:
@@ -219,7 +225,7 @@ def step_queue_full(page, kind: str) -> bool:
 
 
 def _queue_full_from_state(state: dict, kind: str) -> bool:
-    fields, buildings = _split_orders(state["names"])
+    fields, buildings = _split_orders(state.get("gids") or [])
     return queue_is_full(
         kind=kind,
         fields=fields,
@@ -249,7 +255,7 @@ def _play_video(page) -> str:
         )
         page.wait_for_function(
             """() => {
-                if (/dorf[12]\\.php/.test(location.href)) return true;
+                if (/\\/(resources|village)(\\?|$)/.test(location.href)) return true;
                 const video = document.querySelector('#videoArea video');
                 return video && video.duration > 0 && video.currentTime >= video.duration - 0.25;
             }""",
@@ -278,7 +284,7 @@ def _video_state(page, timeout: int, *, include_dialog: bool) -> str:
     try:
         return page.wait_for_function(
             """(includeDialog) => {
-                if (/dorf[12]\\.php/.test(location.href)) return 'nav';
+                if (/\\/(resources|village)(\\?|$)/.test(location.href)) return 'nav';
                 if (document.querySelector('#videoArea video')) return 'video';
                 if (includeDialog && document.querySelector('button.dialogButtonOk')) return 'dialog';
                 return null;
@@ -375,9 +381,9 @@ def _transfer_inventory(page, scope) -> str:
     icon = scope.locator(".upgradeBuilding .inlineIcon.resource.transfer.fillUp")
     if icon.count() == 0:
         return ""
-    blocked = _blocked_reason(scope)
-    if "lack of food" in blocked.lower():
-        return blocked
+    # Free crop (population headroom), not localized .upgradeBlocked copy.
+    if _free_crop(page) <= 0:
+        return "lack of food"
 
     targets = resource_targets(icon.first.get_attribute("onclick") or "")
     if not any(targets.values()):
@@ -396,7 +402,8 @@ def _transfer_inventory(page, scope) -> str:
             return "warehouse is full"
         return "not enough inventory"
 
-    button = dialog.get_by_role("button", name="Transfer selected")
+    # Label is localized (e.g. "Transfer selected" / "轉移所選"); loading+text classes are stable.
+    button = dialog.locator("button.withText.withLoadingIndicator.green")
     if _is_disabled(button):
         _close_transfer_dialog(page)
         return "not enough inventory"
@@ -420,9 +427,9 @@ def _peek_inventory(page, scope) -> tuple[str, str]:
     icon = scope.locator(".upgradeBuilding .inlineIcon.resource.transfer.fillUp")
     if icon.count() == 0:
         return "none", ""
+    if _free_crop(page) <= 0:
+        return "short", "lack of food"
     blocked = _blocked_reason(scope)
-    if "lack of food" in blocked.lower():
-        return "short", blocked
     targets = resource_targets(icon.first.get_attribute("onclick") or "")
     if not any(targets.values()):
         return "short", blocked or "not enough inventory"
@@ -434,7 +441,7 @@ def _peek_inventory(page, scope) -> tuple[str, str]:
         return "short", blocked or "not enough inventory"
     rows = _transfer_rows(page)
     covers = inventory_covers(targets, rows)
-    transfer = dialog.get_by_role("button", name="Transfer selected")
+    transfer = dialog.locator("button.withText.withLoadingIndicator.green")
     if covers and _is_disabled(transfer):
         covers = False
     _close_transfer_dialog(page)
@@ -443,6 +450,11 @@ def _peek_inventory(page, scope) -> tuple[str, str]:
     if any(row["warehouse_full"] and row["projected"] < targets.get(row["name"], 0) for row in rows):
         return "short", blocked or "warehouse is full"
     return "short", blocked or "not enough inventory"
+
+
+def _construction_green(scope):
+    """Locale-stable construct/upgrade control inside the contract buttons."""
+    return scope.locator(".upgradeButtonsContainer button.green.build, .upgradeButtonsContainer button.green:not(.videoFeatureButton)").first
 
 
 def quote_construction(page, scope) -> dict:
@@ -454,9 +466,7 @@ def quote_construction(page, scope) -> dict:
     except Exception:
         return {"status": "short", "message": _blocked_reason(scope) or "not available"}
     blocked = _blocked_reason(scope)
-    green = scope.locator(".upgradeButtonsContainer").locator(
-        "button.green", has_text=re.compile(r"Upgrade to level|Construct building")
-    )
+    green = _construction_green(scope)
     peeked, message = _peek_inventory(page, scope)
     if peeked == "inventory":
         return {"status": "inventory", "message": ""}
@@ -484,7 +494,7 @@ def submit_construction(
             return {"started": False, "reason": reason, "watch_video": False}
 
     container = scope.locator(".upgradeButtonsContainer")
-    green = container.locator("button.green", has_text=re.compile(r"Upgrade to level|Construct building"))
+    green = _construction_green(scope)
     used_video = False
     if watch_video:
         button = container.locator("button.videoFeatureButton")
@@ -503,7 +513,7 @@ def submit_construction(
         result["watch_video"] = True
         return result
     try:
-        page.wait_for_url(re.compile(r"dorf[12]\.php"), timeout=NAVIGATION_TIMEOUT_MS)
+        page.wait_for_url(re.compile(r"/(resources|village)(\?|$)"), timeout=NAVIGATION_TIMEOUT_MS)
     except Exception:
         return {"started": False, "reason": "build did not start", "watch_video": False}
     return {"started": True, "reason": "", "watch_video": False}

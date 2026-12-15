@@ -5,12 +5,9 @@ import re
 import time
 
 from travian.browser import WAIT_FOR_TIMEOUT_MS
-from travian.config import SERVER
+from travian.paths import DORF1, FARM_LIST
 
 name = "farm_list"
-
-DORF1 = f"{SERVER}/dorf1.php"
-FARM_LIST = f"{SERVER}/build.php?id=39&gid=16&tt=99"
 
 # Last-raid icon for a full win with no troop losses (green cross).
 SAFE_LAST_RAID = "attack_won_withoutLosses_small"

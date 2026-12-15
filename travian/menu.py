@@ -3,7 +3,6 @@
 from travian.automations import AUTOMATIONS
 from travian.functions.adventure import resolve_command as adventure_command
 from travian.functions.buildings import category_menu, resolve_command as buildings_command
-from travian.functions.training import resolve_command as training_command
 from travian.keyboard import button, with_home
 from travian.store import flags, load, update
 
@@ -11,9 +10,7 @@ NOTIFY_FLAGS = (
     ("incoming", "Incoming"),
     ("storage", "Storage"),
     ("farm_list", "Farm results"),
-    ("build", "Build results"),
     ("adventure", "Adventure results"),
-    ("tasks", "Task results"),
 )
 
 
@@ -24,7 +21,6 @@ def home_menu() -> dict:
         "buttons": [
             [button("Village", "go:summary"), button("Buildings", "go:buildings")],
             [button("Farm lists", "go:farms"), button("Adventure", "go:adventure")],
-            [button("Training", "go:training"), button("Celebration", "go:party")],
             [button("Tasks", "go:tasks"), button("Settings", "m:settings")],
         ],
     }
@@ -109,16 +105,10 @@ def on_callback(data: str, session: dict, chat_id) -> dict:
         return _task("farm_list", {"action": "start"})
     if data == "go:adventure":
         return _task("adventure", {"action": "list"})
-    if data == "go:training":
-        return _task("training", {"action": "list"})
-    if data == "go:party":
-        return _task("celebration", {"action": "small"})
     if data == "go:tasks":
         return _task("tasks", {"action": "collect", "tasks": True, "daily": True})
     if data.startswith("b:"):
         return buildings_command(data, session) or home_menu()
     if data.startswith("a:"):
         return adventure_command(data, session) or home_menu()
-    if data.startswith("t:"):
-        return training_command(data, session) or home_menu()
     return home_menu()

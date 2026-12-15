@@ -14,9 +14,7 @@ EMPTY_FLAGS = {
     "incoming": False,
     "storage": False,
     "farm_list": False,
-    "build": False,
     "adventure": False,
-    "tasks": False,
 }
 
 DEFAULTS = {
@@ -40,7 +38,6 @@ DEFAULTS = {
         "adventure": {"enabled": False, "interval_min": 600, "interval_max": 900},
         "tasks": {
             "enabled": False,
-            "daily_enabled": False,
             "interval_min": 600,
             "interval_max": 900,
         },
@@ -86,9 +83,12 @@ def _merge(saved: dict) -> dict:
                 for key, value in raw.items()
                 if value is not None
             }
+        for key in list(current):
+            if key not in defaults:
+                del current[key]
         data["automations"][name] = current
     data["notifications"] = {
-        str(chat_id): {**EMPTY_FLAGS, **(flags or {})}
+        str(chat_id): {key: bool((flags or {}).get(key)) for key in EMPTY_FLAGS}
         for chat_id, flags in (saved.get("notifications") or {}).items()
     }
     data["clocks"] = dict(saved.get("clocks") or {})
@@ -159,4 +159,5 @@ def allowed(chat_id, data: dict | None = None) -> bool:
 
 
 def flags(data: dict, chat_id) -> dict:
-    return {**EMPTY_FLAGS, **(data["notifications"].get(str(chat_id)) or {})}
+    saved = data["notifications"].get(str(chat_id)) or {}
+    return {key: bool(saved.get(key)) for key in EMPTY_FLAGS}

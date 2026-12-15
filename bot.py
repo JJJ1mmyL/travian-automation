@@ -11,9 +11,8 @@ from travian.automations import AUTOMATIONS
 from travian.browser import browser_page
 from travian.functions import FUNCTIONS
 from travian.inflight import Inflight
-from travian.keyboard import with_home
 from travian.menu import home_menu, on_callback
-from travian.modules.login import login
+from travian.modules.login import EMAIL_INPUT, login
 from travian.modules.telegram import answer_callback, delete_message, edit_message, get_updates, send_message
 from travian.notifications import NOTIFICATIONS
 from travian.schedule import enqueue_due
@@ -33,7 +32,9 @@ def page_closed(page, error: Exception) -> bool:
 
 def on_login_page(page) -> bool:
     try:
-        return page.get_by_role("textbox", name="Enter your email address or").is_visible()
+        if page.locator("#stockBar").is_visible():
+            return False
+        return page.locator(EMAIL_INPUT).is_visible()
     except Exception:
         return False
 
@@ -76,7 +77,6 @@ def remember_condition(chat_id: str, name: str, value) -> None:
 MENU_TITLES = {
     "adventure": "Adventure",
     "buildings": "Buildings",
-    "training": "Training",
     "list_fields": "Upgrade a field",
     "list_buildings": "Upgrade a building, or pick an empty slot",
     "prepare": "Build",
@@ -203,10 +203,6 @@ def enqueue_outcome(tasks, session: dict, chat_id, outcome: dict, message_id: in
         tasks.put(user_task(chat_id, outcome["function"], outcome["params"]))
         edit_menu(session, chat_id, "Working...", [])
         return
-    if kind == "tasks":
-        for spec in outcome["tasks"]:
-            tasks.put(user_task(chat_id, spec["function"], spec["params"]))
-        edit_menu(session, chat_id, outcome.get("text") or "Queued.", with_home([]))
 
 
 def handle_update(tasks, sessions: dict, update: dict) -> None:

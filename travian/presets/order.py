@@ -104,11 +104,6 @@ def step_label(step: dict) -> str:
     kind = step["kind"]
     if kind == "roi":
         return "Resource ROI"
-    if kind == "party":
-        return "Party"
-    if kind == "train":
-        times = int(step.get("times") or 1)
-        return "Train settler" if times == 1 else f"Train settlers {times}x"
     if "goal" in step:
         return f"{step['name']} {step['goal']}"
     if kind == "fields":
@@ -302,10 +297,6 @@ def choose_action(step: dict, fields: list, buildings: list) -> dict | None:
     kind = step["kind"]
     if kind == "roi":
         return _roi_action(step, fields, buildings)
-    if kind == "party":
-        return {"type": "party"}
-    if kind == "train":
-        return {"type": "train"}
     if "goal" in step and kind in {"fields", "building", "buildings"}:
         return _goal_action(step, fields, buildings)
     if kind == "fields":
@@ -349,33 +340,11 @@ def _construct_names(name: str) -> list:
     return [name]
 
 
-def _after_action(index: int, already: int, times: int) -> dict:
-    progress = already + 1
-    if progress >= times:
-        return {"line": index + 1, "progress": 0}
-    return {"line": index, "progress": progress}
-
-
 def next_step(steps: list, cursor: dict, fields: list, buildings: list) -> dict:
-    """First unmet line. Action lines already passed by the cursor are left alone."""
+    """First unmet line."""
     line = int(cursor.get("line") or 0)
-    progress = int(cursor.get("progress") or 0)
-    held = {"line": line, "progress": progress}
+    held = {"line": line, "progress": int(cursor.get("progress") or 0)}
     for index, step in enumerate(steps):
-        if step["kind"] in {"party", "train"}:
-            times = int(step.get("times") or 1)
-            done = index < line or (index == line and progress >= times)
-            if done:
-                continue
-            already = progress if index == line else 0
-            return {
-                "status": "act",
-                "step": step,
-                "index": index,
-                "action": {"type": "party" if step["kind"] == "party" else "train"},
-                "cursor": held,
-                "next_cursor": _after_action(index, already, times),
-            }
         if satisfied(step, fields, buildings):
             continue
         action = choose_action(step, fields, buildings)
