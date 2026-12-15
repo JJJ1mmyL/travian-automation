@@ -34,8 +34,7 @@ def _villages(page) -> list:
             const match = (link.getAttribute("href") || "").match(/newdid=(\\d+)/);
             const att = row.querySelector("td.att");
             let attack = null;
-            if (att && att.querySelector("span.none")) attack = false;
-            else if (att && att.querySelector("a, img, svg")) attack = true;
+            if (att) attack = Boolean(att.querySelector("img.att1, img.att3"));
             return {
                 id: match ? match[1] : "",
                 name: (link.textContent || "").replace(/[\\u202a-\\u202e\\u2066-\\u2069]/g, "").replace(/\\s+/g, " ").trim(),
