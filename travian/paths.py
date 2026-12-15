@@ -12,6 +12,7 @@ BUILDING = f"{_BASE}/building"
 ADVENTURES = f"{_BASE}/hero/adventures"
 FARM_LIST = f"{_BASE}/building?id=16&tt=99"
 VILLAGE_OVERVIEW = f"{_BASE}/village/statistics"
+VILLAGE_RESOURCES = f"{_BASE}/village/statistics/resources"
 
 # Back-compat aliases used across modules.
 DORF1 = RESOURCES

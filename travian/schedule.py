@@ -31,39 +31,28 @@ def enqueue_due(tasks, inflight, now: float | None = None) -> None:
         task["inflight"] = key
         tasks.put(task)
         print(f"queued {module.name}", flush=True)
-    due = []
     for module in ALERTS.values():
         people = module.due(config, now)
-        if people:
-            due.append((module, people))
-    if not due:
-        return
-    acquired = []
-    for module, _people in due:
+        if not people:
+            continue
         key = f"alert:{module.name}"
         if not inflight.try_acquire(key):
-            for held in acquired:
-                inflight.release(held)
-            return
-        acquired.append(key)
-    alerts = {}
-    for module, people in due:
+            continue
         span = config["alert_intervals"][module.name]
         low, high = sorted((int(span["interval_min"]), int(span["interval_max"])))
         delay = random.randint(low, high)
         when = time.time() + delay
 
-        def mutate(data, clock=f"alert:{module.name}", due_at=when):
+        def mutate(data, clock=key, due_at=when):
             data["clocks"][clock] = due_at
 
         update(mutate)
-        alerts[module.name] = people
-    tasks.put(
-        {
-            "function": "village_overview",
-            "params": {"action": "read", "alerts": list(alerts)},
-            "requester": {"kind": "alert", "alerts": alerts},
-            "inflight": acquired,
-        }
-    )
-    print(f"queued alerts {', '.join(alerts)}", flush=True)
+        tasks.put(
+            {
+                "function": f"{module.name}_alert",
+                "params": {"action": "read"},
+                "requester": {"kind": "alert", "alerts": {module.name: people}},
+                "inflight": key,
+            }
+        )
+        print(f"queued {module.name}", flush=True)

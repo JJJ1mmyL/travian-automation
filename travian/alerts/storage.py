@@ -85,6 +85,8 @@ def evaluate(result: dict, previous) -> tuple[list[str], list]:
     stored = _previous(previous)
     if result.get("error"):
         return [f"Storage check failed: {result['error']}"], stored
+    if result.get("storage_error"):
+        return [f"Storage check failed: {result['storage_error']}"], stored
     remembered = []
     messages = []
     for village in result.get("villages") or []:

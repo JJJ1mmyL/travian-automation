@@ -1,4 +1,4 @@
-"""Village overview plus each village's rally-point incoming list."""
+"""Incoming alert reads the overview and attacked rally points. Storage reads one resources page."""
 
 import random
 import re
@@ -6,8 +6,8 @@ import time
 from urllib.parse import urljoin
 
 from travian.browser import WAIT_FOR_TIMEOUT_MS
-from travian.modules.resources import clean_text, read_resource_page
-from travian.paths import BUILDING, VILLAGE_OVERVIEW
+from travian.modules.resources import parse_int
+from travian.paths import BUILDING, VILLAGE_OVERVIEW, VILLAGE_RESOURCES
 
 TYPE_WORDS = {
     "inRaid": "raids",
@@ -140,18 +140,66 @@ def _read_incoming(page, village: dict) -> list | None:
     return rows
 
 
-def _read_storage(page, village: dict) -> dict | None:
-    _pause()
-    data = read_resource_page(page, newdid=int(village["id"]))
-    return {
-        "warehouse_capacity": data["warehouse_capacity"],
-        "granary_capacity": data["granary_capacity"],
-        "stock": data["stock"],
-        "production_per_hour": data["production_per_hour"],
-    }
+def _cell_figures(cell: dict | None) -> tuple[int, int, int]:
+    if not cell:
+        return 0, 0, 0
+    stock = parse_int(cell.get("text") or "")
+    title = cell.get("title") or ""
+    capacity = 0
+    production = 0
+    pair = re.search(r"(-?\d[\d,]*)\s*/\s*(-?\d[\d,]*)", title)
+    if pair:
+        stock = parse_int(pair.group(1))
+        capacity = parse_int(pair.group(2))
+    hourly = re.search(r"(-?\d[\d,]*)\s*/\s*h", title, re.I)
+    if hourly:
+        production = parse_int(hourly.group(1))
+    return stock, capacity, production
 
 
-def read_overview(page, *, incoming: bool, storage: bool) -> dict:
+def _read_storage_page(page) -> dict:
+    page.goto(VILLAGE_RESOURCES, wait_until="domcontentloaded")
+    page.locator("#overview td.lum").first.wait_for(timeout=WAIT_FOR_TIMEOUT_MS)
+    raw = page.evaluate(
+        """() => [...document.querySelectorAll("#overview tbody tr")].map((row) => {
+            const link = row.querySelector("td.vil a[href*='newdid=']");
+            if (!link) return null;
+            const match = (link.getAttribute("href") || "").match(/newdid=(\\d+)/);
+            const cell = (name) => {
+                const el = row.querySelector("td." + name);
+                if (!el) return null;
+                return {text: el.textContent || "", title: el.getAttribute("title") || ""};
+            };
+            return {
+                id: match ? match[1] : "",
+                name: (link.textContent || "").replace(/[\\u202a-\\u202e\\u2066-\\u2069]/g, "").replace(/\\s+/g, " ").trim(),
+                lumber: cell("lum"),
+                clay: cell("clay"),
+                iron: cell("iron"),
+                crop: cell("crop"),
+            };
+        }).filter(Boolean)"""
+    )
+    found = {}
+    for item in raw or []:
+        village_id = str(item.get("id") or "")
+        if not village_id:
+            continue
+        figures = {key: _cell_figures(item.get(key)) for key in RESOURCE_ORDER}
+        warehouse = max(figures["lumber"][1], figures["clay"][1], figures["iron"][1])
+        found[village_id] = {
+            "name": item.get("name") or village_id,
+            "warehouse_capacity": warehouse,
+            "granary_capacity": figures["crop"][1],
+            "stock": {key: figures[key][0] for key in RESOURCE_ORDER},
+            "production_per_hour": {key: figures[key][2] for key in RESOURCE_ORDER},
+        }
+    if not found:
+        raise RuntimeError("resources table missing")
+    return found
+
+
+def read_incoming_alert(page) -> dict:
     try:
         villages = _villages(page)
     except Exception as error:
@@ -159,13 +207,11 @@ def read_overview(page, *, incoming: bool, storage: bool) -> dict:
     if not villages:
         return {"error": "village overview missing"}
     records = []
-    for index, village in enumerate(villages):
-        if index:
-            _pause()
+    for village in villages:
         record = {"id": village["id"], "name": village["name"]}
-        if incoming and village.get("attack") is False:
+        if village.get("attack") is False:
             record["incoming"] = []
-        elif incoming and village.get("attack"):
+        elif village.get("attack"):
             try:
                 movements = _read_incoming(page, village)
             except Exception as error:
@@ -175,10 +221,22 @@ def read_overview(page, *, incoming: bool, storage: bool) -> dict:
                     record["incoming_error"] = "rally point missing"
                 else:
                     record["incoming"] = movements
-        if storage:
-            try:
-                record["storage"] = _read_storage(page, village)
-            except Exception as error:
-                record["storage_error"] = str(error)
         records.append(record)
+    return {"villages": records}
+
+
+def read_storage_alert(page) -> dict:
+    try:
+        stored = _read_storage_page(page)
+    except Exception as error:
+        return {"storage_error": str(error), "villages": [], "resources": list(RESOURCE_ORDER)}
+    records = []
+    for village_id, item in stored.items():
+        records.append(
+            {
+                "id": village_id,
+                "name": item["name"],
+                "storage": {key: item[key] for key in item if key != "name"},
+            }
+        )
     return {"villages": records, "resources": list(RESOURCE_ORDER)}
